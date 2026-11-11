@@ -1,0 +1,7 @@
+# Versioni bloccate: aggiornale consapevolmente e ricontrolla con `pip-audit`.
+Django>=5.2.19,<5.3        # 5.2 = LTS, supportata fino ad aprile 2028
+argon2-cffi==25.1.0        # hashing password Argon2
+python-dotenv==1.2.4       # legge la configurazione da .env
+django-axes>=8.3,<9        # blocco dopo troppi login falliti
+whitenoise>=6.12,<7        # serve i file statici anche con DEBUG=False
+waitress>=3.0,<4           # server WSGI che funziona su Windows

@@ -1,0 +1,14 @@
+{# Grafico a barre senza JavaScript né stili inline: usa l'elemento <meter>. #}
+<table class="barre">
+  <tbody>
+    {% for r in righe %}
+      <tr>
+        <th scope="row">{{ r.etichetta }}</th>
+        <td class="barre-barra"><meter min="0" max="{{ r.massimo }}" value="{{ r.n }}">{{ r.n }}</meter></td>
+        <td class="barre-valore">{{ r.n }}</td>
+      </tr>
+    {% empty %}
+      <tr><td>Nessun dato.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>

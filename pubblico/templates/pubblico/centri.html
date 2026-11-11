@@ -1,0 +1,30 @@
+{% extends "pubblico/base_pubblico.html" %}
+{% load static %}
+{% block titolo %}Centri di recupero{% endblock %}
+{% block contenuto %}
+<section class="intestazione-pagina">
+  <div>
+    <h1>Centri di recupero e riabilitazione</h1>
+    <p class="sottotitolo">Se trovi un animale selvatico ferito, non dargli da mangiare e contatta il centro più vicino.</p>
+  </div>
+</section>
+
+<div class="colonne">
+  <div id="mappa" class="mappa" role="region" aria-label="Mappa dei centri"></div>
+  <ul class="schede">
+    {% for c in centri %}
+      <li class="scheda">
+        <h2>{{ c.nome }}</h2>
+        <p>{{ c.indirizzo }}, {{ c.comune }}</p>
+        {% if c.telefono %}<p>Tel. <a href="tel:{{ c.telefono }}">{{ c.telefono }}</a></p>{% endif %}
+        {% if c.email %}<p><a href="mailto:{{ c.email }}">{{ c.email }}</a></p>{% endif %}
+        <p class="etichetta">{{ c.in_cura }} animal{{ c.in_cura|pluralize:"e,i" }} in cura ora</p>
+      </li>
+    {% empty %}
+      <li class="scheda">Nessun centro registrato.</li>
+    {% endfor %}
+  </ul>
+</div>
+{{ centri|json_script:"dati-centri" }}
+{% endblock %}
+{% block script %}<script src="{% static 'js/mappa_centri.js' %}"></script>{% endblock %}

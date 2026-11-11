@@ -1,0 +1,29 @@
+{% extends "pubblico/base_pubblico.html" %}
+{% load static %}
+{% block titolo %}Mappa dei ritrovamenti{% endblock %}
+{% block contenuto %}
+<section class="intestazione-pagina">
+  <div>
+    <h1>Dove troviamo gli animali feriti</h1>
+    <p class="sottotitolo">Ogni punto è un animale selvatico soccorso e portato in un centro di recupero.
+      Le posizioni sono volutamente approssimate per proteggere gli animali e i loro habitat.</p>
+  </div>
+  {% include "pubblico/_filtro_anno.html" %}
+</section>
+
+<section class="numeri" aria-label="Riepilogo">
+  <div class="numero"><span class="numero-valore">{{ n_totale }}</span><span class="numero-etichetta">animali soccorsi</span></div>
+  <div class="numero"><span class="numero-valore">{{ n_in_cura }}</span><span class="numero-etichetta">attualmente in cura</span></div>
+  <div class="numero"><span class="numero-valore">{{ n_rilasciati }}</span><span class="numero-etichetta">rilasciati in natura</span></div>
+</section>
+
+<div id="mappa" class="mappa mappa-grande" role="region" aria-label="Mappa dei ritrovamenti"></div>
+<ul class="legenda" aria-label="Legenda">
+  <li><span class="pallino pallino-mammifero"></span>Mammiferi</li>
+  <li><span class="pallino pallino-uccello"></span>Uccelli</li>
+  <li><span class="pallino pallino-rettile"></span>Rettili e anfibi</li>
+</ul>
+
+{{ punti|json_script:"dati-punti" }}
+{% endblock %}
+{% block script %}<script src="{% static 'js/mappa_pubblica.js' %}"></script>{% endblock %}
