@@ -8,15 +8,17 @@ import logging
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
 from django.contrib.auth.views import LoginView
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views import View
 from django.views.generic import CreateView, DetailView, ListView, TemplateView, UpdateView
 
 from core import statistiche
+from core.geocoding import ServizioNonDisponibile, comune_da_coordinate
 from core.models import Ricovero, Trattamento
 
-from .forms import FiltroRicoveriForm, RicoveroForm, TrattamentoForm
+from .forms import CoordinateForm, FiltroRicoveriForm, RicoveroForm, TrattamentoForm
 
 audit = logging.getLogger("core.audit")
 
@@ -125,6 +127,28 @@ class ModificaRicovero(AccessoGestione, UpdateView):
 
     def get_success_url(self):
         return reverse("gestione:dettaglio", args=[self.object.codice])
+
+
+class ComuneDaCoordinate(AccessoGestione, View):
+    """
+    Piccola API interna usata dal form: GET ?lat=..&lon=.. -> {"comune": "..."}.
+    Richiede login e permesso, così nessuno da fuori può usare il nostro server
+    come "proxy gratuito" verso Nominatim.
+    """
+    permission_required = "core.add_ricovero"
+    http_method_names = ["get"]
+
+    def get(self, request):
+        form = CoordinateForm(request.GET)
+        if not form.is_valid():
+            return JsonResponse({"errore": "Coordinate non valide."}, status=400)
+        try:
+            comune = comune_da_coordinate(form.cleaned_data["lat"], form.cleaned_data["lon"])
+        except ServizioNonDisponibile:
+            return JsonResponse({"errore": "Servizio non disponibile."}, status=503)
+        if not comune:
+            return JsonResponse({"errore": "Comune non trovato."}, status=404)
+        return JsonResponse({"comune": comune, "fonte": "© OpenStreetMap contributors"})
 
 
 class AggiungiTrattamento(AccessoGestione, View):

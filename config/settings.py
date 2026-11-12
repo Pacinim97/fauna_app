@@ -90,14 +90,48 @@ TEMPLATES = [
 ]
 
 # --- Database ----------------------------------------------------------------
-# SQLite: un file, nessuna installazione. Per la produzione multiutente: PostgreSQL.
-DATABASES = {
+# Con Docker Compose: PostgreSQL nel container "db" (DB_HOST viene impostato
+# da docker-compose.yml). Senza Docker (sviluppo sul PC): SQLite, un semplice file.
+DB_HOST = os.environ.get("DB_HOST", "")
+if DB_HOST:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "HOST": DB_HOST,
+            "PORT": os.environ.get("DB_PORT", "5432"),
+            "NAME": os.environ.get("POSTGRES_DB", "fauna"),
+            "USER": os.environ.get("POSTGRES_USER", "fauna"),
+            "PASSWORD": os.environ.get("POSTGRES_PASSWORD", ""),
+            "CONN_MAX_AGE": 60,            # riusa le connessioni per 60 s
+            "CONN_HEALTH_CHECKS": True,    # e verifica che siano ancora vive
+            "OPTIONS": {"connect_timeout": 5},
+        }
+    }
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": BASE_DIR / "db.sqlite3",
+        }
+    }
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# Cache nel database: condivisa tra tutti i processi del server.
+# Serve a ricordare le risposte di Nominatim e a rispettare il limite di 1 richiesta/secondo.
+CACHES = {
     "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
+        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+        "LOCATION": "cache_app",
     }
 }
-DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# --- API di terze parti: Nominatim (OpenStreetMap) ---------------------------
+# Regole d'uso: https://operations.osmfoundation.org/policies/nominatim/
+# Obbligatorio identificare l'applicazione con uno User-Agent specifico.
+NOMINATIM_URL = "https://nominatim.openstreetmap.org/reverse"
+NOMINATIM_USER_AGENT = os.environ.get(
+    "NOMINATIM_USER_AGENT", "RecuperoFaunaSelvatica/1.0")
+NOMINATIM_ATTIVO = env_bool("NOMINATIM_ATTIVO", True)
 
 # --- Autenticazione ----------------------------------------------------------
 AUTHENTICATION_BACKENDS = [
@@ -188,14 +222,16 @@ LOGGING = {
         "console": {"class": "logging.StreamHandler", "formatter": "semplice"},
         "file_sicurezza": {
             "class": "logging.FileHandler",
-            "filename": BASE_DIR / "sicurezza.log",
+            "filename": os.environ.get("LOG_FILE", str(BASE_DIR / "sicurezza.log")),
             "formatter": "semplice",
             "encoding": "utf-8",
+            "delay": True,  # il file si crea solo al primo evento da registrare
         },
     },
     "loggers": {
         "django.security": {"handlers": ["console", "file_sicurezza"], "level": "WARNING"},
         "axes": {"handlers": ["console", "file_sicurezza"], "level": "WARNING"},
         "core.audit": {"handlers": ["console", "file_sicurezza"], "level": "INFO"},
+        "core.geocoding": {"handlers": ["console"], "level": "WARNING"},
     },
 }

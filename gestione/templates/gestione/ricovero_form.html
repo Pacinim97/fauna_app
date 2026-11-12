@@ -31,8 +31,12 @@
         <div class="campo">{{ form.latitudine.as_field_group }}</div>
         <div class="campo">{{ form.longitudine.as_field_group }}</div>
       </div>
-      <div id="mappa" class="mappa mappa-selezione" role="application"
-           aria-label="Clicca sulla mappa per indicare il luogo di ritrovamento"></div>
+      <div>
+        <div id="mappa" class="mappa mappa-selezione" role="application"
+             data-url-comune="{% url 'gestione:comune' %}"
+             aria-label="Clicca sulla mappa per indicare il luogo di ritrovamento"></div>
+        <p id="stato-comune" class="nota" aria-live="polite">Clicca sulla mappa: coordinate e comune si compilano da soli.</p>
+      </div>
     </div>
   </fieldset>
 

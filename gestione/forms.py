@@ -8,7 +8,8 @@ parametri "grezzi" usati direttamente nelle query.
 """
 from django import forms
 
-from core.models import CentroRiabilitazione, Ricovero, Specie, Trattamento
+from core.models import (LAT_MAX, LAT_MIN, LON_MAX, LON_MIN, CentroRiabilitazione, Ricovero,
+                         Specie, Trattamento)
 
 
 class DataInput(forms.DateInput):
@@ -61,6 +62,12 @@ class TrattamentoForm(forms.ModelForm):
             "data_fine": DataInput(),
             "descrizione": forms.Textarea(attrs={"rows": 3}),
         }
+
+
+class CoordinateForm(forms.Form):
+    """Valida le coordinate prima di passarle a Nominatim: solo numeri dentro l'Italia."""
+    lat = forms.DecimalField(min_value=LAT_MIN, max_value=LAT_MAX, max_digits=9, decimal_places=6)
+    lon = forms.DecimalField(min_value=LON_MIN, max_value=LON_MAX, max_digits=9, decimal_places=6)
 
 
 class FiltroRicoveriForm(forms.Form):

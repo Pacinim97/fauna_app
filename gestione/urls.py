@@ -28,4 +28,5 @@ urlpatterns = [
     path("ricoveri/<codice:codice>/", views.DettaglioRicovero.as_view(), name="dettaglio"),
     path("ricoveri/<codice:codice>/modifica/", views.ModificaRicovero.as_view(), name="modifica"),
     path("ricoveri/<codice:codice>/trattamenti/", views.AggiungiTrattamento.as_view(), name="trattamento"),
+    path("api/comune/", views.ComuneDaCoordinate.as_view(), name="comune"),
 ]

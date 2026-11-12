@@ -175,3 +175,113 @@ class BruteForceTest(Base):
             self.client.post(url, {"username": "operatore", "password": "sbagliata"})
         r = self.client.post(url, {"username": "operatore", "password": "PasswordLunga-2026!"})
         self.assertEqual(r.status_code, 429)
+
+
+# ---------------------------------------------------------------------------
+# API interna "comune da coordinate" (Nominatim) — la rete viene simulata.
+# ---------------------------------------------------------------------------
+import io
+import json
+import os
+from unittest import mock
+
+from django.core.cache import cache
+from django.core.management import call_command
+
+from core import geocoding
+
+
+def finta_risposta(dati):
+    risposta = mock.MagicMock()
+    risposta.read.return_value = json.dumps(dati).encode()
+    risposta.__enter__.return_value = risposta
+    return risposta
+
+
+class ComuneApiTest(Base):
+    def setUp(self):
+        cache.clear()
+        self.url = reverse("gestione:comune")
+
+    def test_anonimo_non_puo_usare_api(self):
+        r = self.client.get(self.url, {"lat": "43.55", "lon": "10.31"})
+        self.assertEqual(r.status_code, 302)
+
+    def test_utente_senza_permessi_403(self):
+        self.client.force_login(self.senza_permessi)
+        self.assertEqual(self.client.get(self.url, {"lat": "43.55", "lon": "10.31"}).status_code, 403)
+
+    def test_coordinate_fuori_italia_rifiutate(self):
+        self.client.force_login(self.operatore)
+        for dati in ({"lat": "51.5", "lon": "-0.1"}, {"lat": "abc", "lon": "10"}, {}):
+            self.assertEqual(self.client.get(self.url, dati).status_code, 400, dati)
+
+    @mock.patch("core.geocoding.urlopen")
+    def test_restituisce_il_comune(self, finto_urlopen):
+        finto_urlopen.return_value = finta_risposta({"address": {"town": "Collesalvetti", "county": "Livorno"}})
+        self.client.force_login(self.operatore)
+        r = self.client.get(self.url, {"lat": "43.59", "lon": "10.47"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["comune"], "Collesalvetti")
+        # La richiesta parte verso l'URL fisso, con User-Agent identificativo.
+        richiesta = finto_urlopen.call_args[0][0]
+        self.assertTrue(richiesta.full_url.startswith("https://nominatim.openstreetmap.org/reverse?"))
+        self.assertIn("RecuperoFauna", richiesta.get_header("User-agent"))
+
+    @mock.patch("core.geocoding.urlopen")
+    def test_usa_la_cache(self, finto_urlopen):
+        finto_urlopen.return_value = finta_risposta({"address": {"city": "Pisa"}})
+        geocoding.comune_da_coordinate(43.7228, 10.4017)
+        geocoding.comune_da_coordinate(43.7229, 10.4018)   # stessa cella di ~100 m
+        self.assertEqual(finto_urlopen.call_count, 1)
+
+    @mock.patch("core.geocoding.urlopen")
+    def test_risposta_esterna_lunga_viene_troncata(self, finto_urlopen):
+        finto_urlopen.return_value = finta_risposta({"address": {"city": "<b>" + "x" * 500}})
+        comune = geocoding.comune_da_coordinate(43.0, 11.0)
+        self.assertEqual(len(comune), 80)
+
+    @mock.patch("core.geocoding.urlopen", side_effect=geocoding.URLError("rete assente"))
+    def test_servizio_irraggiungibile_risponde_503(self, _):
+        self.client.force_login(self.operatore)
+        r = self.client.get(self.url, {"lat": "43.0", "lon": "11.0"})
+        self.assertEqual(r.status_code, 503)
+
+    @mock.patch("core.geocoding.urlopen")
+    def test_punto_senza_comune_risponde_404(self, finto_urlopen):
+        finto_urlopen.return_value = finta_risposta({"error": "Unable to geocode"})
+        self.client.force_login(self.operatore)
+        r = self.client.get(self.url, {"lat": "43.0", "lon": "10.0"})
+        self.assertEqual(r.status_code, 404)
+
+    @mock.patch("core.geocoding.time.sleep")
+    @mock.patch("core.geocoding.urlopen")
+    def test_limite_una_richiesta_al_secondo(self, finto_urlopen, _sleep):
+        cache.add("nominatim:turno", 1, timeout=60)   # un'altra richiesta è "in corso"
+        with self.assertRaises(geocoding.ServizioNonDisponibile):
+            geocoding.comune_da_coordinate(43.0, 11.0)
+        finto_urlopen.assert_not_called()
+
+
+class PreparaDemoTest(TestCase):
+    AMBIENTE = {
+        "DEMO_ADMIN_USER": "admin", "DEMO_ADMIN_PASSWORD": "Admin-Demo-2026!",
+        "DEMO_OPERATORE_USER": "operatore", "DEMO_OPERATORE_PASSWORD": "Operatore-Demo-2026!",
+    }
+
+    def test_crea_utenti_e_dati_ed_e_idempotente(self):
+        with mock.patch.dict(os.environ, self.AMBIENTE):
+            call_command("prepara_demo", stdout=io.StringIO())
+            n = Ricovero.objects.count()
+            call_command("prepara_demo", stdout=io.StringIO())   # secondo avvio del container
+        self.assertEqual(Ricovero.objects.count(), n)
+        self.assertTrue(User.objects.get(username="admin").is_superuser)
+        operatore = User.objects.get(username="operatore")
+        self.assertFalse(operatore.is_staff)
+        self.assertTrue(operatore.has_perm("core.add_ricovero"))
+
+    def test_rifiuta_password_di_esempio(self):
+        ambiente = {**self.AMBIENTE, "DEMO_ADMIN_PASSWORD": "cambiami"}
+        with mock.patch.dict(os.environ, ambiente):
+            with self.assertRaises(Exception):
+                call_command("prepara_demo", stdout=io.StringIO())

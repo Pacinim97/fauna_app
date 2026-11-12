@@ -4,4 +4,5 @@ argon2-cffi==25.1.0        # hashing password Argon2
 python-dotenv==1.2.4       # legge la configurazione da .env
 django-axes>=8.3,<9        # blocco dopo troppi login falliti
 whitenoise>=6.12,<7        # serve i file statici anche con DEBUG=False
-waitress>=3.0,<4           # server WSGI che funziona su Windows
+psycopg[binary]==3.3.8     # driver PostgreSQL (wheel pronte anche per Raspberry/aarch64)
+gunicorn==27.0.0           # server WSGI di produzione (Linux / container)

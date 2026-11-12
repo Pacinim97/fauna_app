@@ -1,203 +1,290 @@
-# Fauna Selvatica – V1
+# Recupero Fauna Selvatica
 
-Web app per registrare gli animali selvatici feriti soccorsi dai centri di recupero:
-ingresso, causa del ferimento, tipo di ferita, luogo di ritrovamento su mappa,
-percorso riabilitativo ed esito (rilascio, trasferimento, decesso).
+Web app per i centri di recupero della fauna selvatica ferita. Registra ogni animale soccorso
+(specie, età, causa e tipo di ferita, luogo di ritrovamento su mappa, centro di riabilitazione,
+percorso di cura, esito) e pubblica una mappa e statistiche per i cittadini, con le posizioni
+volutamente sfumate per proteggere gli animali.
 
-Ha due interfacce separate:
+Stack: **Python 3.12 · Django 5.2 LTS · PostgreSQL 16 · Docker Compose · Leaflet/OpenStreetMap**.
+Gira su PC (amd64) e su **Raspberry Pi 5** (arm64).
 
-| Interfaccia | Indirizzo | Chi la usa | Cosa vede |
+| Interfaccia | URL | Chi | Cosa |
 |---|---|---|---|
-| **Pubblica** | `/` | chiunque, senza login | mappa con posizioni **sfumate**, centri, statistiche aggregate |
-| **Gestione** | `/gestione/` | operatori con login | schede complete, coordinate esatte, inserimento e modifica |
-| **Admin** | `/amministrazione-riservata/` (configurabile) | solo amministratori | specie, centri, utenti, cancellazioni |
+| Pubblica | `/` | tutti, senza login | mappa con posizioni sfumate, centri, statistiche |
+| Gestione | `/gestione/` | operatori (login) | inserimento e modifica di ricoveri e trattamenti, coordinate esatte |
+| Admin | `/amministrazione-riservata/` | amministratori | specie, centri, utenti, cancellazioni |
+
+![Mappa pubblica](docs/screenshots/01-mappa-pubblica.png)
 
 ---
 
-## 1. Installazione su Windows (prima volta)
+## 1. Avvio rapido con Docker (PC o Raspberry Pi 5)
 
-Serve **Python 3.12 o 3.13** da [python.org](https://www.python.org/downloads/windows/).
-Durante l'installazione spunta **"Add python.exe to PATH"**.
+### Prerequisiti
 
-Apri **PowerShell** nella cartella del progetto (in Esplora file: tasto destro dentro
-la cartella → *Apri nel terminale*) ed esegui un comando alla volta:
+- **Git**
+- **Docker Engine + plugin Compose v2** (il comando è `docker compose`, con lo spazio)
+  - Raspberry Pi OS **64 bit** (verifica: `uname -m` → `aarch64`):
+    ```bash
+    curl -fsSL https://get.docker.com | sh
+    sudo usermod -aG docker $USER     # poi esci e rientra
+    ```
+  - Windows/macOS: Docker Desktop
+- Connessione a internet (per scaricare le immagini e per le mappe OpenStreetMap)
+
+### Passi
+
+```bash
+git clone <URL-DEL-REPO> fauna_app
+cd fauna_app
+cp .env.example .env
+```
+
+Apri `.env` e cambia **due valori** (quelli che iniziano con `cambiami`):
+
+```bash
+# genera i valori da incollare:
+python3 -c "import secrets; print(secrets.token_urlsafe(50))"   # -> DJANGO_SECRET_KEY
+python3 -c "import secrets; print(secrets.token_urlsafe(24))"   # -> POSTGRES_PASSWORD
+```
+
+**Sul Raspberry** aggiungi anche il suo indirizzo IP a `DJANGO_ALLOWED_HOSTS`
+(lo vedi con `hostname -I`), per esempio:
+
+```
+DJANGO_ALLOWED_HOSTS=127.0.0.1,localhost,192.168.1.50
+```
+
+Poi avvia:
+
+```bash
+docker compose up -d --build
+docker compose logs -f web        # Ctrl+C per uscire dai log (l'app resta accesa)
+```
+
+Il primo avvio sul Raspberry richiede qualche minuto (download e build). Quando nei log compare
+`Listening at: http://0.0.0.0:8000`, apri **http://IP-DEL-RASPBERRY:8000/**
+(o http://localhost:8000/ se sei sullo stesso computer).
+
+### Credenziali di prova
+
+Con `DEMO_DATA=1` (valore predefinito) al primo avvio vengono caricati **180 ricoveri di prova**
+in Toscana, 20 specie, 4 centri fittizi e due utenti:
+
+| Ruolo | Utente | Password | Dove entra |
+|---|---|---|---|
+| Operatore | `operatore` | `Operatore-Demo-2026!` | `/gestione/` |
+| Amministratore | `admin` | `Admin-Demo-2026!` | `/gestione/` e `/amministrazione-riservata/` |
+
+Sono credenziali **solo dimostrative**: cambiale nel `.env` prima del primo avvio, oppure
+dall'admin dopo. Al riavvio del container gli utenti esistenti non vengono toccati.
+
+### Comandi utili
+
+```bash
+docker compose ps                         # stato dei servizi
+docker compose logs -f web                # log della web app
+docker compose exec web python manage.py test          # test automatici
+docker compose exec web python manage.py createsuperuser
+docker compose down                       # spegne (i dati restano nel volume)
+docker compose down -v                    # spegne e CANCELLA il database
+```
+
+---
+
+## 2. Architettura
+
+```mermaid
+flowchart LR
+    B[Browser] -- "HTTP :8000" --> W
+    subgraph Docker Compose
+      W["web<br/>Django + gunicorn<br/>(utente non-root)"] -- "rete_interna :5432" --> D[("db<br/>PostgreSQL 16")]
+    end
+    W -- "HTTPS (reverse geocoding)" --> N[Nominatim OSM]
+    B -- "tessere mappa" --> T[tile.openstreetmap.org]
+```
+
+- **`db`**: immagine ufficiale `postgres:16-alpine`. Dati nel volume `dati_postgres`.
+  **Nessuna porta esposta**: è raggiungibile solo dal servizio `web` sulla rete interna.
+  Ha un healthcheck (`pg_isready`).
+- **`web`**: costruita dal `Dockerfile`. Parte solo quando `db` è sano
+  (`depends_on: condition: service_healthy`). All'avvio `docker/entrypoint.sh`:
+  1. rifiuta di partire se `.env` ha ancora i valori `cambiami`;
+  2. esegue le migrazioni e crea la tabella della cache;
+  3. se `DEMO_DATA=1`, carica dati e utenti di prova (`prepara_demo`, idempotente);
+  4. avvia gunicorn.
+- La web app trova il database perché Compose le passa `DB_HOST=db`:
+  `config/settings.py` usa PostgreSQL quando `DB_HOST` è impostato, SQLite altrimenti.
+
+### Schema del database
+
+```mermaid
+erDiagram
+    SPECIE ||--o{ RICOVERO : "riguarda"
+    CENTRO_RIABILITAZIONE ||--o{ RICOVERO : "ospita"
+    RICOVERO ||--o{ TRATTAMENTO : "ha"
+    USER ||--o{ RICOVERO : "crea / modifica"
+    USER ||--o{ TRATTAMENTO : "registra"
+
+    SPECIE {
+        bigint id PK
+        varchar nome_comune
+        varchar nome_scientifico UK
+        varchar classe "mammifero, uccello, rettile, anfibio"
+        bool sensibile "posizione pubblica sfumata a ~10 km"
+    }
+    CENTRO_RIABILITAZIONE {
+        bigint id PK
+        varchar nome UK
+        varchar indirizzo
+        varchar comune
+        decimal latitudine
+        decimal longitudine
+        varchar telefono
+        varchar email
+        bool attivo
+    }
+    RICOVERO {
+        bigint id PK
+        varchar codice UK "es. 2026-0042, generato"
+        bigint specie_id FK
+        bigint centro_id FK
+        varchar classe_eta
+        char sesso
+        date data_ritrovamento
+        varchar comune_ritrovamento
+        decimal latitudine
+        decimal longitudine
+        varchar causa "auto, caccia, vetro, recinzione..."
+        varchar tipo_ferita
+        text note_cliniche
+        date data_ingresso
+        varchar esito "in cura, rilasciato, trasferito, deceduto, eutanasia"
+        date data_uscita
+        bigint creato_da FK
+        bigint modificato_da FK
+        datetime creato_il
+        datetime modificato_il
+    }
+    TRATTAMENTO {
+        bigint id PK
+        bigint ricovero_id FK
+        varchar tipo "visita, terapia, chirurgia, voliera..."
+        date data_inizio
+        date data_fine
+        text descrizione
+        bigint registrato_da FK
+    }
+```
+
+Regole di dominio (in `core/models.py`, valgono anche nell'admin): niente date future; ingresso
+non prima del ritrovamento; data di uscita obbligatoria se l'esito non è "in cura"; coordinate
+solo dentro l'Italia. Non esiste l'esito "adozione": la fauna selvatica è patrimonio indisponibile
+dello Stato (L. 157/92).
+
+### Struttura del repository
+
+```
+├── docker-compose.yml        servizi db + web
+├── Dockerfile                immagine della web app
+├── docker/entrypoint.sh      operazioni all'avvio del container
+├── .env.example              modello di configurazione (il .env vero non va su git)
+├── requirements.txt          dipendenze Python con versioni bloccate
+├── manage.py
+├── config/                   impostazioni (settings.py) e URL principali
+├── core/                     modelli, regole, admin, statistiche, Nominatim, test, comandi demo
+├── gestione/                 interfaccia interna (login, data entry, editing)
+├── pubblico/                 interfaccia pubblica (sola lettura)
+├── templates/  static/       pagine comuni, CSS, JS delle mappe, Leaflet in locale
+└── docs/screenshots/         schermate della web app
+```
+
+---
+
+## 3. Funzionalità
+
+- **Login / logout** degli operatori, blocco dopo 5 tentativi falliti.
+- **Data entry ed editing**: nuovo ingresso con mappa cliccabile, modifica, trattamenti del percorso
+  riabilitativo; specie, centri e utenti dall'admin.
+- **API di terze parti**: cliccando sulla mappa il campo *Comune* si compila da solo grazie al
+  reverse geocoding di **Nominatim** (OpenStreetMap). La chiamata parte dal server, non dal browser,
+  con User-Agent identificativo, cache di 30 giorni e massimo 1 richiesta al secondo, come chiedono le
+  regole d'uso. Disattivabile con `NOMINATIM_ATTIVO=False`.
+- **Area pubblica**: mappa dei ritrovamenti (posizioni arrotondate a ~1 km, ~10 km per specie
+  sensibili, data solo mese/anno), centri di recupero, statistiche per causa, specie, esito e mese.
+
+| | |
+|---|---|
+| ![Riepilogo](docs/screenshots/05-riepilogo.png) | ![Lista](docs/screenshots/06-lista-ricoveri.png) |
+| ![Dettaglio](docs/screenshots/07-dettaglio-ricovero.png) | ![Nuovo ingresso](docs/screenshots/08-nuovo-ingresso.png) |
+| ![Centri](docs/screenshots/02-centri.png) | ![Statistiche](docs/screenshots/03-statistiche.png) |
+
+---
+
+## 4. Sicurezza
+
+| Minaccia | Protezione |
+|---|---|
+| SQL injection | ORM di Django; parametri GET validati da form |
+| XSS | escape automatico nei template, `json_script`, popup con `textContent`, **Content-Security-Policy** senza script inline né CDN |
+| CSRF | token su ogni form, logout solo POST |
+| Brute force | django-axes: 5 tentativi → blocco 30 min |
+| Password | Argon2, minimo 12 caratteri |
+| Accessi | login + permesso specifico per ogni vista; gli operatori non cancellano |
+| Fuga di dati pubblici | le viste pubbliche scelgono campo per campo cosa mostrare |
+| SSRF verso Nominatim | URL fisso, coordinate validate, risposta troncata e trattata come dato |
+| Container | utente non-root, `cap_drop: ALL`, `no-new-privileges`, DB non esposto |
+| Segreti | solo nel `.env`; l'app non parte con i valori di esempio |
+
+I test (`python manage.py test`, 32 test) verificano queste protezioni.
+
+---
+
+## 5. Sviluppo senza Docker (Windows)
+
+Utile per modificare il codice velocemente; usa SQLite invece di PostgreSQL.
 
 ```powershell
-# 1. Crea l'ambiente virtuale (una cartella "venv" isolata per le librerie)
 py -m venv venv
-
-# 2. Attivalo. Se PowerShell lo blocca, vedi "Problemi comuni" in fondo.
-.\venv\Scripts\Activate.ps1
-
-# 3. Installa le dipendenze
+.\venv\Scripts\Activate.ps1          # se bloccato: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 pip install -r requirements.txt
-
-# 4. Crea il file di configurazione
-copy .env.example .env
-```
-
-Ora genera una chiave segreta e incollala nel file `.env` al posto di
-`cambiami-con-una-chiave-lunga-e-casuale`:
-
-```powershell
-py -c "import secrets; print(secrets.token_urlsafe(50))"
-```
-
-Poi crea il database, i dati di prova e il tuo utente amministratore:
-
-```powershell
-# 5. Crea le tabelle (e il gruppo "Operatori" con i suoi permessi)
+copy .env.example .env               # poi nel .env metti DJANGO_DEBUG=True
 py manage.py migrate
-
-# 6. Carica 180 ricoveri di prova in Toscana, con un operatore di prova
-py manage.py popola_demo --crea-operatore operatore1
-
-# 7. Crea l'amministratore (ti chiede nome, email e password)
-py manage.py createsuperuser
-```
-
-## 2. Avvio (ogni volta)
-
-```powershell
-.\venv\Scripts\Activate.ps1
-py manage.py runserver
-```
-
-Apri il browser su:
-
-- http://127.0.0.1:8000/ → sito pubblico
-- http://127.0.0.1:8000/gestione/ → area operatori (entra con `operatore1`)
-- http://127.0.0.1:8000/amministrazione-riservata/ → admin (entra con il superuser)
-
-Per fermare il server: `Ctrl + C` nel terminale.
-
-## 3. Comandi utili
-
-```powershell
-py manage.py test                              # 21 test automatici (sicurezza e regole)
-py manage.py popola_demo --azzera              # ricrea i dati di prova da zero
-py manage.py popola_demo --numero 500          # più dati
-py manage.py check --deploy                    # controlla la configurazione di produzione
-pip install pip-audit; pip-audit -r requirements.txt   # vulnerabilità note nelle dipendenze
+py manage.py createcachetable
+py manage.py prepara_demo
+py manage.py runserver               # http://127.0.0.1:8000/
 ```
 
 ---
 
-## 4. Struttura del progetto
-
-```
-fauna_app/
-├── manage.py                 comando principale di Django
-├── requirements.txt          dipendenze con versioni bloccate
-├── .env.example              modello della configurazione (il vero .env non va su git)
-├── config/
-│   ├── settings.py           impostazioni: tutte le scelte di sicurezza sono commentate qui
-│   └── urls.py               collega pubblico, gestione e admin
-├── core/                     IL CUORE: dati e regole, condivisi dalle due interfacce
-│   ├── models.py             tabelle Specie, CentroRiabilitazione, Ricovero, Trattamento + validazioni
-│   ├── admin.py              pannello di amministrazione
-│   ├── middleware.py         intestazioni di sicurezza (Content-Security-Policy…)
-│   ├── statistiche.py        conteggi aggregati
-│   ├── tests.py              test automatici
-│   ├── migrations/           storia dello schema del database (+ creazione gruppo Operatori)
-│   └── management/commands/popola_demo.py   generatore dei dati di prova
-├── gestione/                 interfaccia INTERNA (login obbligatorio)
-│   ├── views.py, forms.py, urls.py
-│   └── templates/gestione/
-├── pubblico/                 interfaccia PUBBLICA (sola lettura)
-│   ├── views.py, urls.py
-│   └── templates/pubblico/
-├── templates/                pagine comuni (base, login)
-└── static/
-    ├── css/app.css           unico foglio di stile
-    ├── js/                   script delle mappe (nessuno script dentro l'HTML)
-    └── vendor/leaflet/       libreria mappe, copiata in locale (niente CDN)
-```
-
-### Il modello dati
-
-- **Specie**: nome comune e scientifico, classe, flag *sensibile* (rapaci, lupo, testuggini…).
-- **CentroRiabilitazione**: nome, indirizzo, coordinate, contatti.
-- **Ricovero**: la tabella centrale. Specie, età, sesso, data e luogo di ritrovamento (lat/lon),
-  causa, tipo di ferita, note cliniche, centro, data di ingresso, esito, data di uscita.
-  Il codice (es. `2026-0042`) è generato in automatico. I giorni di degenza si calcolano, non si inseriscono.
-- **Trattamento**: le fasi del percorso riabilitativo di un ricovero (visita, chirurgia, voliera…).
-
-Le **regole** stanno nel modello (`clean()`), così valgono ovunque, admin compreso:
-nessuna data nel futuro, ingresso non prima del ritrovamento, uscita obbligatoria se l'esito
-non è "in cura", coordinate solo dentro l'Italia.
-
-Non esiste l'esito "adozione": la fauna selvatica è patrimonio indisponibile dello Stato
-(L. 157/92). Un animale non rilasciabile si registra come *trasferito*.
-
----
-
-## 5. Sicurezza: cosa è attivo e dove
-
-| Minaccia | Protezione | Dove |
-|---|---|---|
-| SQL injection | ORM di Django (query parametrizzate); i filtri passano da form validati | ovunque |
-| XSS | escape automatico nei template; dati alle mappe via `json_script`; popup creati con `textContent` | template, `static/js/` |
-| XSS (difesa in profondità) | **Content-Security-Policy**: solo script e CSS del sito stesso, niente inline, niente CDN | `core/middleware.py` |
-| CSRF | token obbligatorio su ogni form; logout solo via POST | Django |
-| Password deboli | Argon2 + minimo 12 caratteri + blocco password comuni | `settings.py` |
-| Brute force sul login | **django-axes**: 5 tentativi falliti → blocco di 30 minuti per utente+IP | `settings.py` |
-| Accessi non autorizzati | login + **permesso specifico** per ogni vista; gli operatori non possono cancellare | `gestione/views.py` |
-| Fuga di dati verso il pubblico | le viste pubbliche scelgono campo per campo cosa mostrare; coordinate arrotondate (~1 km, ~10 km per specie sensibili); data solo mese/anno; niente note né codici | `pubblico/views.py`, `Ricovero.coordinate_pubbliche()` |
-| Clickjacking | `X-Frame-Options: DENY` e `frame-ancestors 'none'` | `settings.py`, middleware |
-| Dati riservati in cache | `Cache-Control: no-store` su tutta l'area `/gestione/` | `core/middleware.py` |
-| Segreti nel codice | `SECRET_KEY` letta da `.env`; senza chiave e con DEBUG spento l'app **non parte** | `settings.py` |
-| Tracciabilità | chi crea e modifica ogni ricovero; log degli eventi in `sicurezza.log` | modelli, `settings.py` |
-| Admin esposto | percorso non standard, configurabile da `.env` | `DJANGO_ADMIN_URL` |
-| Upload malevoli | nessun upload di file nella V1 | – |
-
-I test in `core/tests.py` verificano tutte queste protezioni: accesso negato agli anonimi,
-403 senza permessi, CSRF, blocco brute force, assenza di coordinate esatte e note nelle pagine
-pubbliche, escape di HTML malevolo.
-
----
-
-## 6. Gestire gli utenti
-
-- **Nuovo operatore**: nell'admin → *Utenti* → *Aggiungi*, poi aggiungilo al gruppo **Operatori**.
-- Gli operatori **vedono, creano e modificano** ricoveri e trattamenti. **Non** cancellano e non toccano specie, centri o utenti.
-- Un utente bloccato da troppi tentativi si sblocca dall'admin (sezione *Axes*) o con
-  `py manage.py axes_reset`.
-
-## 7. Provare la modalità "produzione" sul PC
-
-```powershell
-# nel .env metti DJANGO_DEBUG=False e una SECRET_KEY vera, poi:
-py manage.py collectstatic
-waitress-serve --listen=127.0.0.1:8000 config.wsgi:application
-```
-
-Per metterla davvero online servono HTTPS (poi `DJANGO_HTTPS=True` nel `.env`), un dominio in
-`DJANGO_ALLOWED_HOSTS` e, con più utenti, PostgreSQL al posto di SQLite. Sono i passi della V2.
-
-## 8. Problemi comuni
-
-**PowerShell dice che l'esecuzione di script è disabilitata** quando attivi il venv:
-
-```powershell
-Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
-```
-
-In alternativa usa il Prompt dei comandi (`cmd`) con `venv\Scripts\activate.bat`.
-
-**`py` non è riconosciuto**: reinstalla Python spuntando "Add python.exe to PATH", oppure usa `python` al posto di `py`.
-
-**La mappa è grigia**: le tessere arrivano da OpenStreetMap, quindi serve la connessione a internet.
-
----
-
-## Idee per la V2
+## 6. Sviluppi futuri
 
 - Foto degli animali (upload sicuro: controllo del tipo, ridimensionamento, nomi casuali)
 - Esportazione CSV e report PDF
 - Autenticazione a due fattori per gli operatori (`django-otp`)
-- PostgreSQL e messa online con HTTPS
-- Avviso pubblico "ho trovato un animale" con modulo protetto da anti-spam
-- PWA installabile per l'area operatori; app Windows nativa solo se serve davvero
+- HTTPS con reverse proxy (Caddy o Nginx) davanti a gunicorn
+- Backup automatico del database (`pg_dump` programmato)
+- Modulo pubblico "ho trovato un animale" con protezione anti-spam
+- PWA installabile per l'area operatori
 
-I nomi dei centri nei dati di prova ("Centro Demo …") sono **fittizi**.
+---
+
+## 7. Riferimenti
+
+- Django 5.2: https://docs.djangoproject.com/en/5.2/ e checklist di produzione: https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
+- Docker Compose: https://docs.docker.com/compose/
+- Immagine PostgreSQL: https://hub.docker.com/_/postgres
+- Docker su Raspberry Pi OS 64 bit (procedura Debian): https://docs.docker.com/engine/install/debian/
+- psycopg 3: https://www.psycopg.org/psycopg3/docs/
+- gunicorn: https://docs.gunicorn.org/
+- WhiteNoise: https://whitenoise.readthedocs.io/
+- django-axes: https://django-axes.readthedocs.io/
+- Leaflet: https://leafletjs.com/
+- Regole d'uso delle tessere OSM: https://operations.osmfoundation.org/policies/tiles/
+- Nominatim, API reverse: https://nominatim.org/release-docs/latest/api/Reverse/ e regole d'uso: https://operations.osmfoundation.org/policies/nominatim/
+- Diagrammi Mermaid: https://mermaid.js.org/syntax/entityRelationshipDiagram.html
+- OWASP Top 10: https://owasp.org/www-project-top-ten/
+- Content-Security-Policy (MDN): https://developer.mozilla.org/it/docs/Web/HTTP/CSP
+- Legge 157/1992 sulla fauna selvatica: https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:1992-02-11;157
+
+I centri nei dati di prova ("Centro Demo …") sono fittizi. Dati cartografici © OpenStreetMap contributors.
