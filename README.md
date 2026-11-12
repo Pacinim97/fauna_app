@@ -243,20 +243,43 @@ I test (`python manage.py test`, 32 test) verificano queste protezioni.
 
 ---
 
-## 5. Sviluppo senza Docker (Windows)
+## 5. Sviluppo senza Docker (Linux o Windows con Git Bash)
 
-Utile per modificare il codice velocemente; usa SQLite invece di PostgreSQL.
+Utile per modificare il codice velocemente: usa SQLite invece di PostgreSQL e il server di
+sviluppo di Django, che si ricarica da solo a ogni modifica. Serve Python 3.12 o 3.13.
 
-```powershell
+**1. Ambiente virtuale.** Il comando cambia un po' tra i sistemi:
+
+```bash
+# Linux / Raspberry
+python3 -m venv venv
+source venv/bin/activate
+
+# Windows (Git Bash, ad esempio il terminale bash di VS Code)
 py -m venv venv
-.\venv\Scripts\Activate.ps1          # se bloccato: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
-pip install -r requirements.txt
-copy .env.example .env               # poi nel .env metti DJANGO_DEBUG=True
-py manage.py migrate
-py manage.py createcachetable
-py manage.py prepara_demo
-py manage.py runserver               # http://127.0.0.1:8000/
+source venv/Scripts/activate
 ```
+
+**2. Da qui in poi i comandi sono identici** (con il venv attivo, `python` è quello giusto ovunque):
+
+```bash
+pip install -r requirements.txt
+
+cp .env.example .env
+sed -i "s/^DJANGO_DEBUG=.*/DJANGO_DEBUG=True/" .env
+sed -i "s/^DJANGO_SECRET_KEY=.*/DJANGO_SECRET_KEY=$(openssl rand -hex 40)/" .env
+
+python manage.py migrate
+python manage.py createcachetable
+python manage.py prepara_demo        # dati di prova + utenti "admin" e "operatore" (password nel .env)
+python manage.py runserver           # http://127.0.0.1:8000/
+```
+
+Le volte successive bastano `source venv/bin/activate` (o `source venv/Scripts/activate` su
+Windows) e `python manage.py runserver`. Per i test: `python manage.py test`.
+
+> Senza Docker non serve `POSTGRES_PASSWORD`: l'app usa PostgreSQL solo quando `DB_HOST`
+> è impostato, cosa che fa `docker-compose.yml`.
 
 ---
 
