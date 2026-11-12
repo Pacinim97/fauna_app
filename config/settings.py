@@ -93,6 +93,17 @@ TEMPLATES = [
 # Con Docker Compose: PostgreSQL nel container "db" (DB_HOST viene impostato
 # da docker-compose.yml). Senza Docker (sviluppo sul PC): SQLite, un semplice file.
 DB_HOST = os.environ.get("DB_HOST", "")
+
+
+def password_database():
+    """Con Docker la password è un secret montato come file; altrimenti una variabile."""
+    percorso = os.environ.get("POSTGRES_PASSWORD_FILE", "")
+    if percorso:
+        with open(percorso, encoding="utf-8") as f:
+            return f.read().strip()
+    return os.environ.get("POSTGRES_PASSWORD", "")
+
+
 if DB_HOST:
     DATABASES = {
         "default": {
@@ -101,7 +112,7 @@ if DB_HOST:
             "PORT": os.environ.get("DB_PORT", "5432"),
             "NAME": os.environ.get("POSTGRES_DB", "fauna"),
             "USER": os.environ.get("POSTGRES_USER", "fauna"),
-            "PASSWORD": os.environ.get("POSTGRES_PASSWORD", ""),
+            "PASSWORD": password_database(),
             "CONN_MAX_AGE": 60,            # riusa le connessioni per 60 s
             "CONN_HEALTH_CHECKS": True,    # e verifica che siano ancora vive
             "OPTIONS": {"connect_timeout": 5},

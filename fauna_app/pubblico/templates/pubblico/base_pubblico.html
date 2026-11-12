@@ -1,8 +1,0 @@
-{% extends "base.html" %}
-{% block menu %}
-  {% url 'pubblico:home' as u_home %}{% url 'pubblico:centri' as u_centri %}{% url 'pubblico:statistiche' as u_stat %}
-  <a href="{{ u_home }}" {% if request.path == u_home %}aria-current="page"{% endif %}>Mappa ritrovamenti</a>
-  <a href="{{ u_centri }}" {% if request.path == u_centri %}aria-current="page"{% endif %}>Centri di recupero</a>
-  <a href="{{ u_stat }}" {% if request.path == u_stat %}aria-current="page"{% endif %}>Statistiche</a>
-  <a class="menu-riservato" href="{% url 'gestione:dashboard' %}">Area operatori</a>
-{% endblock %}

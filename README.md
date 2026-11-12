@@ -45,7 +45,8 @@ sensibili in modo casuale**, così nel repository non c'è nessun segreto né cr
 
 | Cosa | Dove finisce |
 |---|---|
-| chiave segreta di Django, password del database | `.env` (permessi 600) |
+| chiave segreta di Django | `.env` (permessi 600) |
+| password del database (Docker secret, non è una variabile d'ambiente) | `secrets/postgres_password` |
 | nomi utente e password degli utenti di prova | `.env` e `secrets/credenziali.txt` |
 | percorso casuale del pannello admin | `.env` e `secrets/credenziali.txt` |
 | autorità di certificazione privata, certificato HTTPS del server | `secrets/` |
@@ -285,7 +286,7 @@ python manage.py runserver           # http://127.0.0.1:8000/
 Le volte successive bastano `source venv/bin/activate` (o `source venv/Scripts/activate` su
 Windows) e `python manage.py runserver`. Per i test: `python manage.py test`.
 
-> Senza Docker non serve `POSTGRES_PASSWORD`: l'app usa PostgreSQL solo quando `DB_HOST`
+> Senza Docker la password del database non serve: l'app usa PostgreSQL solo quando `DB_HOST`
 > è impostato, cosa che fa `docker-compose.yml`.
 
 ---

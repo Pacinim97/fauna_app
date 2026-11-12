@@ -10,6 +10,7 @@
 # Cosa genera (tutto con valori casuali, niente è scritto nel repository):
 #   .env                       configurazione con segreti         (permessi 600)
 #   secrets/credenziali.txt    utenti e password di prova          (permessi 600)
+#   secrets/postgres_password  password del database (Docker secret)
 #   secrets/ca.crt|key         piccola autorità di certificazione privata
 #   secrets/server.crt|key     certificato HTTPS del server
 #   secrets/admin-client.p12   certificato client per accedere al pannello admin
@@ -134,7 +135,6 @@ ADMIN_URL="gestione-$(casuale 12 | tr 'A-Z' 'a-z')/"
 P12_PASS="$(casuale 16)"
 
 imposta DJANGO_SECRET_KEY        "$(casuale 64)"
-imposta POSTGRES_PASSWORD        "$(casuale 32)"
 imposta DJANGO_ADMIN_URL         "$ADMIN_URL"
 imposta DJANGO_ALLOWED_HOSTS     "$(IFS=,; echo "${HOSTS[*]}")"
 imposta DEMO_ADMIN_USER          "$ADMIN_USER"
@@ -170,6 +170,12 @@ openssl pkcs12 -export -inkey "$DIR/admin-client.key" -in "$DIR/admin-client.crt
   -certfile "$DIR/ca.crt" -name "Recupero Fauna - admin" \
   -passout "pass:$P12_PASS" -out "$DIR/admin-client.p12"
 rm -f "$DIR/admin-client.csr" "$DIR/client.ext"
+
+# Password del database come Docker secret (file senza "a capo").
+# 644: dentro il container la legge l'utente "postgres", che non è il proprietario.
+# Sul computer resta protetta dalla cartella secrets/ (700).
+printf '%s' "$(casuale 32)" > "$DIR/postgres_password"
+chmod 644 "$DIR/postgres_password"
 
 # I file letti da nginx (prossimo passo) devono essere leggibili dentro il container.
 chmod 644 "$DIR/ca.crt" "$DIR/server.crt"

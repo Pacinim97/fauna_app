@@ -1,6 +1,0 @@
-# Gli script per Linux devono avere fine riga LF anche se il repo viene clonato su Windows:
-# con CRLF il container non partirebbe ("set: Illegal option -" o "not found").
-*.sh text eol=lf
-Dockerfile text eol=lf
-docker-compose.yml text eol=lf
-.env.example text eol=lf

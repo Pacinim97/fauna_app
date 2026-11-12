@@ -10,3 +10,4 @@ logs/
 
 # Segreti e certificati generati da setup.sh
 secrets/
+.vscode/

@@ -8,10 +8,14 @@ services:
   db:
     image: postgres:16-alpine          # immagine ufficiale, disponibile anche per arm64 (Raspberry Pi 5)
     restart: unless-stopped
+    # Valori scritti qui di proposito (non "${...}"): una variabile rimasta nella shell
+    # non può scavalcarli. La password arriva come Docker secret, non come variabile.
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-fauna}
-      POSTGRES_USER: ${POSTGRES_USER:-fauna}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Imposta POSTGRES_PASSWORD nel file .env}
+      POSTGRES_DB: fauna
+      POSTGRES_USER: fauna
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
     volumes:
       - dati_postgres:/var/lib/postgresql/data
     healthcheck:                       # "pronto" solo quando accetta davvero connessioni
@@ -31,7 +35,12 @@ services:
     environment:
       DB_HOST: db                      # nome del servizio qui sopra: Docker lo risolve da solo
       DB_PORT: "5432"
+      POSTGRES_DB: fauna
+      POSTGRES_USER: fauna
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       LOG_FILE: /app/logs/sicurezza.log
+    secrets:
+      - postgres_password
     depends_on:
       db:
         condition: service_healthy     # aspetta che Postgres sia pronto prima di partire
@@ -46,6 +55,12 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+
+# Password del database: file generato da setup.sh, montato in sola lettura
+# in /run/secrets/ dei container. Non compare né nel .env né in "docker inspect".
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password
 
 volumes:
   dati_postgres:
