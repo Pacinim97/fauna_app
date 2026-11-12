@@ -17,8 +17,12 @@ RUN groupadd --system --gid 1000 app \
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
-COPY --chown=app:app . .
-RUN mkdir -p /app/logs && chown app:app /app/logs
+# Il codice resta di proprietà di root: l'utente "app" può leggerlo ma NON modificarlo.
+COPY . .
+
+# Le uniche cartelle scrivibili da "app": i file statici raccolti e i log.
+RUN mkdir -p /app/staticfiles /app/logs \
+ && chown app:app /app/staticfiles /app/logs
 
 USER app
 
