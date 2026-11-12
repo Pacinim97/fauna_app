@@ -1,0 +1,54 @@
+{% extends "gestione/base_gestione.html" %}
+{% block titolo %}Ricoveri{% endblock %}
+{% block contenuto %}
+<section class="intestazione-pagina">
+  <div>
+    <h1>Ricoveri</h1>
+    <p class="sottotitolo">{{ paginator.count }} risultat{{ paginator.count|pluralize:"o,i" }}</p>
+  </div>
+  {% if perms.core.add_ricovero %}<a class="pulsante" href="{% url 'gestione:nuovo' %}">+ Nuovo ingresso</a>{% endif %}
+</section>
+
+<form method="get" class="filtri riquadro">
+  {% for campo in filtro %}
+    <div class="filtro">
+      <label for="{{ campo.id_for_label }}">{{ campo.label }}</label>
+      {{ campo }}
+    </div>
+  {% endfor %}
+  <div class="filtro filtro-azioni">
+    <button type="submit" class="pulsante">Filtra</button>
+    <a href="{% url 'gestione:lista' %}" class="pulsante pulsante-secondario">Azzera</a>
+  </div>
+  {% if filtro.errors %}<p class="errore">Filtro non valido.</p>{% endif %}
+</form>
+
+<table class="tabella">
+  <thead>
+    <tr><th>Codice</th><th>Specie</th><th>Ritrovamento</th><th>Causa</th><th>Centro</th><th>Ingresso</th><th>Esito</th></tr>
+  </thead>
+  <tbody>
+  {% for r in ricoveri %}
+    <tr>
+      <td><a href="{% url 'gestione:dettaglio' r.codice %}">{{ r.codice }}</a></td>
+      <td>{{ r.specie.nome_comune }}</td>
+      <td>{{ r.comune_ritrovamento }}</td>
+      <td>{{ r.get_causa_display }}</td>
+      <td>{{ r.centro.nome }}</td>
+      <td>{{ r.data_ingresso|date:"d/m/Y" }}</td>
+      <td><span class="stato stato-{{ r.esito }}">{{ r.get_esito_display }}</span></td>
+    </tr>
+  {% empty %}
+    <tr><td colspan="7">Nessun ricovero trovato.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+{% if is_paginated %}
+<nav class="paginazione" aria-label="Pagine">
+  {% if page_obj.has_previous %}<a href="?{% if parametri %}{{ parametri }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">← Precedente</a>{% endif %}
+  <span>Pagina {{ page_obj.number }} di {{ paginator.num_pages }}</span>
+  {% if page_obj.has_next %}<a href="?{% if parametri %}{{ parametri }}&amp;{% endif %}page={{ page_obj.next_page_number }}">Successiva →</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

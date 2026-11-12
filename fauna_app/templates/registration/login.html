@@ -1,0 +1,18 @@
+{% extends "gestione/base_gestione.html" %}
+{% block titolo %}Accesso operatori{% endblock %}
+{% block contenuto %}
+<section class="riquadro riquadro-stretto">
+  <h1>Accesso operatori</h1>
+  {% if form.non_field_errors %}
+    <p class="errore" role="alert">Nome utente o password non corretti.</p>
+  {% endif %}
+  <form method="post" novalidate>
+    {% csrf_token %}
+    <div class="campo">{{ form.username.as_field_group }}</div>
+    <div class="campo">{{ form.password.as_field_group }}</div>
+    <input type="hidden" name="next" value="{{ next }}">
+    <button type="submit" class="pulsante">Entra</button>
+  </form>
+  <p class="nota">Dopo 5 tentativi falliti l'accesso viene bloccato per 30 minuti.</p>
+</section>
+{% endblock %}

@@ -1,0 +1,12 @@
+.env
+venv/
+.venv/
+__pycache__/
+*.pyc
+db.sqlite3
+staticfiles/
+*.log
+logs/
+
+# Segreti e certificati generati da setup.sh
+secrets/

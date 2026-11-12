@@ -1,0 +1,14 @@
+# Cose che NON devono finire nell'immagine Docker
+.env
+.git
+venv/
+.venv/
+__pycache__/
+*.pyc
+db.sqlite3
+staticfiles/
+logs/
+*.log
+docs/
+secrets/
+setup.sh

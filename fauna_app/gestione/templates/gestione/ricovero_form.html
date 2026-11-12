@@ -1,0 +1,68 @@
+{% extends "gestione/base_gestione.html" %}
+{% load static %}
+{% block titolo %}{% if object %}Modifica {{ object.codice }}{% else %}Nuovo ingresso{% endif %}{% endblock %}
+{% block contenuto %}
+<section class="intestazione-pagina">
+  <div>
+    <h1>{% if object %}Modifica {{ object.codice }}{% else %}Nuovo ingresso{% endif %}</h1>
+    <p class="sottotitolo">I campi con l'asterisco sono obbligatori.</p>
+  </div>
+</section>
+
+{% if form.non_field_errors %}<div class="errore" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+
+<form method="post" novalidate class="riquadro">
+  {% csrf_token %}
+  <fieldset>
+    <legend>Animale</legend>
+    <div class="form-griglia">
+      <div class="campo">{{ form.specie.as_field_group }}</div>
+      <div class="campo">{{ form.classe_eta.as_field_group }}</div>
+      <div class="campo">{{ form.sesso.as_field_group }}</div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Ritrovamento</legend>
+    <div class="colonne">
+      <div>
+        <div class="campo">{{ form.data_ritrovamento.as_field_group }}</div>
+        <div class="campo">{{ form.comune_ritrovamento.as_field_group }}</div>
+        <div class="campo">{{ form.latitudine.as_field_group }}</div>
+        <div class="campo">{{ form.longitudine.as_field_group }}</div>
+      </div>
+      <div>
+        <div id="mappa" class="mappa mappa-selezione" role="application"
+             data-url-comune="{% url 'gestione:comune' %}"
+             aria-label="Clicca sulla mappa per indicare il luogo di ritrovamento"></div>
+        <p id="stato-comune" class="nota" aria-live="polite">Clicca sulla mappa: coordinate e comune si compilano da soli.</p>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Ferimento</legend>
+    <div class="form-griglia">
+      <div class="campo">{{ form.causa.as_field_group }}</div>
+      <div class="campo">{{ form.tipo_ferita.as_field_group }}</div>
+    </div>
+    <div class="campo">{{ form.note_cliniche.as_field_group }}</div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Ricovero ed esito</legend>
+    <div class="form-griglia">
+      <div class="campo">{{ form.centro.as_field_group }}</div>
+      <div class="campo">{{ form.data_ingresso.as_field_group }}</div>
+      <div class="campo">{{ form.esito.as_field_group }}</div>
+      <div class="campo">{{ form.data_uscita.as_field_group }}</div>
+    </div>
+  </fieldset>
+
+  <div class="azioni">
+    <button type="submit" class="pulsante">Salva</button>
+    <a class="pulsante pulsante-secondario" href="{% if object %}{% url 'gestione:dettaglio' object.codice %}{% else %}{% url 'gestione:lista' %}{% endif %}">Annulla</a>
+  </div>
+</form>
+{% endblock %}
+{% block script %}<script src="{% static 'js/mappa_selezione.js' %}"></script>{% endblock %}
