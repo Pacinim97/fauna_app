@@ -40,20 +40,23 @@ cd fauna_app
 cp .env.example .env
 ```
 
-Apri `.env` e cambia **due valori** (quelli che iniziano con `cambiami`):
+Nel `.env` vanno cambiati **due valori** (quelli che iniziano con `cambiami`).
+Questi comandi li sostituiscono con stringhe casuali (bash su Linux/Raspberry, o Git Bash su Windows):
 
 ```bash
-# genera i valori da incollare:
-python3 -c "import secrets; print(secrets.token_urlsafe(50))"   # -> DJANGO_SECRET_KEY
-python3 -c "import secrets; print(secrets.token_urlsafe(24))"   # -> POSTGRES_PASSWORD
+sed -i "s/^DJANGO_SECRET_KEY=.*/DJANGO_SECRET_KEY=$(openssl rand -hex 40)/" .env
+sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 20)/" .env
+grep -E "SECRET_KEY|POSTGRES_PASSWORD" .env      # controllo: niente più "cambiami"
 ```
 
-**Sul Raspberry** aggiungi anche il suo indirizzo IP a `DJANGO_ALLOWED_HOSTS`
-(lo vedi con `hostname -I`), per esempio:
+**Sul Raspberry** (o su qualsiasi server Linux raggiunto da altri PC) aggiungi anche il suo IP
+agli host ammessi:
 
+```bash
+sed -i "s/^DJANGO_ALLOWED_HOSTS=.*/DJANGO_ALLOWED_HOSTS=127.0.0.1,localhost,$(hostname -I | awk '{print $1}')/" .env
 ```
-DJANGO_ALLOWED_HOSTS=127.0.0.1,localhost,192.168.1.50
-```
+
+> Il file `.env` contiene segreti ed è escluso da git: va creato **sulla macchina dove gira Docker**.
 
 Poi avvia:
 
