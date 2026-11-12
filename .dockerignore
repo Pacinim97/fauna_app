@@ -10,3 +10,5 @@ staticfiles/
 logs/
 *.log
 docs/
+secrets/
+setup.sh

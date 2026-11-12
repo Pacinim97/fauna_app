@@ -12,7 +12,7 @@ Gira su PC (amd64) e su **Raspberry Pi 5** (arm64).
 |---|---|---|---|
 | Pubblica | `/` | tutti, senza login | mappa con posizioni sfumate, centri, statistiche |
 | Gestione | `/gestione/` | operatori (login) | inserimento e modifica di ricoveri e trattamenti, coordinate esatte |
-| Admin | `/amministrazione-riservata/` | amministratori | specie, centri, utenti, cancellazioni |
+| Admin | percorso casuale (vedi `secrets/credenziali.txt`) | amministratori | specie, centri, utenti, cancellazioni |
 
 ![Mappa pubblica](docs/screenshots/01-mappa-pubblica.png)
 
@@ -37,26 +37,34 @@ Gira su PC (amd64) e su **Raspberry Pi 5** (arm64).
 ```bash
 git clone <URL-DEL-REPO> fauna_app
 cd fauna_app
-cp .env.example .env
+bash setup.sh
 ```
 
-Nel `.env` vanno cambiati **due valori** (quelli che iniziano con `cambiami`).
-Questi comandi li sostituiscono con stringhe casuali (bash su Linux/Raspberry, o Git Bash su Windows):
+`setup.sh` (bash + openssl: Linux, Raspberry, oppure Git Bash su Windows) genera **tutti i valori
+sensibili in modo casuale**, così nel repository non c'è nessun segreto né credenziale:
+
+| Cosa | Dove finisce |
+|---|---|
+| chiave segreta di Django, password del database | `.env` (permessi 600) |
+| nomi utente e password degli utenti di prova | `.env` e `secrets/credenziali.txt` |
+| percorso casuale del pannello admin | `.env` e `secrets/credenziali.txt` |
+| autorità di certificazione privata, certificato HTTPS del server | `secrets/` |
+| certificato client per il pannello admin (`admin-client.p12`) | `secrets/` |
+| host ammessi: localhost + IP della macchina (rilevato da solo) | `.env` |
+
+Alla fine stampa le credenziali, che restano anche in `secrets/credenziali.txt`. Se l'IP non viene
+rilevato, o va usato un nome diverso, indicalo a mano: `bash setup.sh --host 192.168.1.50`.
+
+> `.env` e `secrets/` sono esclusi da git e dall'immagine Docker: vanno creati **sulla macchina
+> dove gira Docker**. Lanciato una seconda volta, `setup.sh` si rifiuta di sovrascriverli.
+> Il container `web` non parte se nel `.env` resta anche un solo valore segnaposto (`cambiami`).
+
+**Se l'IP della macchina cambia** (es. il Raspberry riceve un nuovo indirizzo dalla rete):
 
 ```bash
-sed -i "s/^DJANGO_SECRET_KEY=.*/DJANGO_SECRET_KEY=$(openssl rand -hex 40)/" .env
-sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 20)/" .env
-grep -E "SECRET_KEY|POSTGRES_PASSWORD" .env      # controllo: niente più "cambiami"
+bash setup.sh --aggiorna-host          # aggiorna host ammessi e certificato; password e CA restano
+docker compose up -d --force-recreate
 ```
-
-**Sul Raspberry** (o su qualsiasi server Linux raggiunto da altri PC) aggiungi anche il suo IP
-agli host ammessi:
-
-```bash
-sed -i "s/^DJANGO_ALLOWED_HOSTS=.*/DJANGO_ALLOWED_HOSTS=127.0.0.1,localhost,$(hostname -I | awk '{print $1}')/" .env
-```
-
-> Il file `.env` contiene segreti ed è escluso da git: va creato **sulla macchina dove gira Docker**.
 
 Poi avvia:
 
@@ -72,15 +80,15 @@ Il primo avvio sul Raspberry richiede qualche minuto (download e build). Quando 
 ### Credenziali di prova
 
 Con `DEMO_DATA=1` (valore predefinito) al primo avvio vengono caricati **180 ricoveri di prova**
-in Toscana, 20 specie, 4 centri fittizi e due utenti:
+in Toscana, 20 specie, 4 centri fittizi e due utenti, con nomi e password **generati da `setup.sh`**:
 
-| Ruolo | Utente | Password | Dove entra |
-|---|---|---|---|
-| Operatore | `operatore` | `Operatore-Demo-2026!` | `/gestione/` |
-| Amministratore | `admin` | `Admin-Demo-2026!` | `/gestione/` e `/amministrazione-riservata/` |
+| Ruolo | Dove entra | Credenziali |
+|---|---|---|
+| Operatore | `/gestione/` | `secrets/credenziali.txt` |
+| Amministratore | `/gestione/` e pannello admin (percorso casuale) | `secrets/credenziali.txt` |
 
-Sono credenziali **solo dimostrative**: cambiale nel `.env` prima del primo avvio, oppure
-dall'admin dopo. Al riavvio del container gli utenti esistenti non vengono toccati.
+Al riavvio del container gli utenti esistenti non vengono toccati: le password cambiate
+dall'admin restano tali.
 
 ### Comandi utili
 
@@ -265,13 +273,12 @@ source venv/Scripts/activate
 ```bash
 pip install -r requirements.txt
 
-cp .env.example .env
-sed -i "s/^DJANGO_DEBUG=.*/DJANGO_DEBUG=True/" .env
-sed -i "s/^DJANGO_SECRET_KEY=.*/DJANGO_SECRET_KEY=$(openssl rand -hex 40)/" .env
+bash setup.sh                                               # se non l'hai già lanciato
+sed -i "s/^DJANGO_DEBUG=.*/DJANGO_DEBUG=True/" .env      # modalità sviluppo
 
 python manage.py migrate
 python manage.py createcachetable
-python manage.py prepara_demo        # dati di prova + utenti "admin" e "operatore" (password nel .env)
+python manage.py prepara_demo        # dati di prova + utenti (credenziali in secrets/credenziali.txt)
 python manage.py runserver           # http://127.0.0.1:8000/
 ```
 
